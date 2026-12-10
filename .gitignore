@@ -1,0 +1,36 @@
+# Build & test artifacts
+*.o
+*.a
+*.so
+*.dylib
+*.dll
+*.class
+*.jar
+*.mez
+test_odbc
+test_c_cpp
+
+# .NET
+bin/
+obj/
+
+# Node / TypeScript
+node_modules/
+dist/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Rust / Cargo (if local scratch crates are tested)
+target/
+
+# OS & Secrets
+.DS_Store
+*.key
+*.pem
+*.crt
+*.pw
+.env
