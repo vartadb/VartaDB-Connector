@@ -85,11 +85,13 @@ export class VartaClient {
     bodyText: string | undefined,
     signal?: AbortSignal
   ): Promise<HttpResult> {
-    const isNode =
-      typeof process !== "undefined" &&
-      Boolean(
-        (process as unknown as { versions?: { node?: string } }).versions?.node
-      );
+    const isNode = Boolean(
+      (
+        globalThis as unknown as {
+          process?: { versions?: { node?: string } };
+        }
+      ).process?.versions?.node
+    );
     if (this.caCertPem && isNode) {
       return this.nodeHttpsRequest(method, urlStr, headers, bodyText, signal);
     }
