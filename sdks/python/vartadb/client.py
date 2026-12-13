@@ -18,6 +18,7 @@ class VartaError(Exception):
     message: str
     request_id: str = ""
     status: int = 0
+    sqlstate: str = ""
 
     def __str__(self) -> str:
         return f"VartaError({self.code}): {self.message}"
@@ -31,10 +32,12 @@ class VartaClient:
         base_url: str,
         ca_cert_path: Optional[str] = None,
         timeout_seconds: float = 30.0,
+        database: Optional[str] = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.timeout_seconds = timeout_seconds
         self.token: Optional[str] = None
+        self.database: Optional[str] = database
 
         ctx = ssl.create_default_context(cafile=ca_cert_path)
         try:
@@ -55,6 +58,8 @@ class VartaClient:
         if body is not None:
             headers["Content-Type"] = "application/json"
             data = json.dumps(body).encode("utf-8")
+        if self.database:
+            headers["X-VartaDB-Database"] = self.database
         if auth:
             if not self.token:
                 raise VartaError("UNAUTHENTICATED", "client is not logged in")
@@ -86,6 +91,7 @@ class VartaClient:
                     message=parsed.get("message", raw_err),
                     request_id=parsed.get("request_id", ""),
                     status=exc.code,
+                    sqlstate=parsed.get("sqlstate", ""),
                 ) from exc
             except json.JSONDecodeError:
                 raise VartaError("INTERNAL", raw_err, status=exc.code) from exc
@@ -103,6 +109,12 @@ class VartaClient:
 
     def ready(self) -> Dict[str, Any]:
         return self._request("GET", "/v1/ready", auth=False)
+
+    def capabilities(self) -> Dict[str, Any]:
+        return self._request("GET", "/v1/capabilities", auth=False)
+
+    def set_database(self, database: Optional[str]) -> None:
+        self.database = database
 
     def metrics(self) -> str:
         return self._request("GET", "/v1/metrics", auth=False)
@@ -126,14 +138,14 @@ class VartaClient:
         vql: str,
         params: Optional[Dict[str, Any]] = None,
         language: str = "vartaql",
+        language_version: Optional[str] = None,
     ) -> Dict[str, Any]:
         if language not in ("vartaql", "sql"):
             raise VartaError("INVALID_QUERY", f"unsupported language '{language}'")
-        return self._request(
-            "POST",
-            "/v1/query",
-            body={"vql": vql, "params": params or {}, "language": language},
-        )
+        body: Dict[str, Any] = {"vql": vql, "params": params or {}, "language": language}
+        if language_version is not None:
+            body["language_version"] = language_version
+        return self._request("POST", "/v1/query", body=body)
 
     def begin_transaction(self) -> str:
         resp = self._request("POST", "/v1/transactions")
@@ -145,14 +157,14 @@ class VartaClient:
         vql: str,
         params: Optional[Dict[str, Any]] = None,
         language: str = "vartaql",
+        language_version: Optional[str] = None,
     ) -> Dict[str, Any]:
         if language not in ("vartaql", "sql"):
             raise VartaError("INVALID_QUERY", f"unsupported language '{language}'")
-        return self._request(
-            "POST",
-            f"/v1/transactions/{txn_id}/query",
-            body={"vql": vql, "params": params or {}, "language": language},
-        )
+        body: Dict[str, Any] = {"vql": vql, "params": params or {}, "language": language}
+        if language_version is not None:
+            body["language_version"] = language_version
+        return self._request("POST", f"/v1/transactions/{txn_id}/query", body=body)
 
     def commit_transaction(
         self, txn_id: str, request_id: Optional[str] = None
