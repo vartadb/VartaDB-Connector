@@ -138,7 +138,7 @@ export class VartaClient {
     }
   }
 
-  private nodeHttpsRequest(
+  private async nodeHttpsRequest(
     method: string,
     urlStr: string,
     headers: Record<string, string>,
@@ -156,16 +156,24 @@ export class VartaClient {
       headers: Record<string, string | string[] | undefined>;
       on(ev: string, cb: (chunk?: unknown) => void): void;
     };
-    const dynRequire = Function("m", "return require(m)") as (
-      m: string
-    ) => unknown;
-    const https = dynRequire("node:https") as {
+    type HttpsLike = {
       request(
         url: URL,
         opts: Record<string, unknown>,
         cb: (res: RespLike) => void
       ): ReqLike;
+      default?: HttpsLike;
     };
+    const proc = (
+      globalThis as unknown as {
+        process?: { getBuiltinModule?: (id: string) => unknown };
+      }
+    ).process;
+    const rawMod = (proc?.getBuiltinModule?.("node:https") ??
+      (await (
+        Function("return import('node:https')") as () => Promise<unknown>
+      )())) as HttpsLike;
+    const https = rawMod.request ? rawMod : (rawMod.default as HttpsLike);
 
     const parsed = new URL(urlStr);
     if (parsed.protocol !== "https:") {
