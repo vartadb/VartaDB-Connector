@@ -4,6 +4,7 @@ package io.vartadb.client;
 public class VartaException extends RuntimeException {
     private final String code;
     private final String requestId;
+    private final String sqlstate;
     private final int httpStatus;
 
     public VartaException(String code, String message) {
@@ -15,9 +16,15 @@ public class VartaException extends RuntimeException {
     }
 
     public VartaException(String code, String message, String requestId, int httpStatus, Throwable cause) {
+        this(code, message, requestId, "", httpStatus, cause);
+    }
+
+    public VartaException(
+            String code, String message, String requestId, String sqlstate, int httpStatus, Throwable cause) {
         super(formatMessage(code, message, requestId), cause);
         this.code = code == null ? "INTERNAL" : code;
         this.requestId = requestId == null ? "" : requestId;
+        this.sqlstate = sqlstate == null ? "" : sqlstate;
         this.httpStatus = httpStatus;
     }
 
@@ -34,6 +41,10 @@ public class VartaException extends RuntimeException {
 
     public String getRequestId() {
         return requestId;
+    }
+
+    public String getSqlstate() {
+        return sqlstate;
     }
 
     public int getHttpStatus() {

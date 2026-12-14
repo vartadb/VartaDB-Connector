@@ -158,7 +158,7 @@ public class VartaClient {
     }
 
     public static boolean isSerializationFailure(VartaException err) {
-        return "40001".equals(err.sqlstate()) || "CONFLICT".equals(err.code());
+        return "40001".equals(err.getSqlstate()) || "CONFLICT".equals(err.getCode());
     }
 
     public Map<String, Object> txnQuery(
