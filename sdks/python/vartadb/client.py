@@ -147,9 +147,38 @@ class VartaClient:
             body["language_version"] = language_version
         return self._request("POST", "/v1/query", body=body)
 
-    def begin_transaction(self) -> str:
-        resp = self._request("POST", "/v1/transactions")
+    def supports_serializable_isolation(self) -> bool:
+        return bool(self.capabilities().get("serializable_isolation", False))
+
+    def begin_transaction(self, isolation_level: Optional[str] = None) -> str:
+        body = {"isolation_level": isolation_level} if isolation_level is not None else None
+        resp = self._request("POST", "/v1/transactions", body=body)
         return resp["transaction_id"]
+
+    @staticmethod
+    def is_serialization_failure(err: Exception) -> bool:
+        return isinstance(err, VartaError) and (
+            err.sqlstate == "40001" or err.code == "CONFLICT"
+        )
+
+    def run_serializable(self, fn, max_attempts: int = 4, isolation_level: str = "serializable"):
+        last_err: Optional[Exception] = None
+        for _ in range(max(1, max_attempts)):
+            txn_id = self.begin_transaction(isolation_level=isolation_level)
+            try:
+                result = fn(txn_id)
+                self.commit_transaction(txn_id)
+                return result
+            except Exception as exc:
+                try:
+                    self.rollback_transaction(txn_id)
+                except Exception:
+                    pass
+                last_err = exc
+                if not self.is_serialization_failure(exc):
+                    raise
+        assert last_err is not None
+        raise last_err
 
     def txn_query(
         self,

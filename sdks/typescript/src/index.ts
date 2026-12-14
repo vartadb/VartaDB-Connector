@@ -374,12 +374,50 @@ export class VartaClient {
     );
   }
 
-  async beginTransaction(): Promise<string> {
+  async supportsSerializableIsolation(): Promise<boolean> {
+    const caps = await this.capabilities();
+    return Boolean(caps.serializable_isolation);
+  }
+
+  async beginTransaction(isolationLevel?: "snapshot_isolation" | "serializable"): Promise<string> {
+    const body = isolationLevel ? { isolation_level: isolationLevel } : undefined;
     const out = await this.request<{ transaction_id: string }>(
       "POST",
-      "/v1/transactions"
+      "/v1/transactions",
+      body
     );
     return out.transaction_id;
+  }
+
+  static isSerializationFailure(err: unknown): boolean {
+    return err instanceof VartaError && (err.sqlstate === "40001" || err.code === "CONFLICT");
+  }
+
+  async runSerializable<T>(
+    fn: (txnId: string) => Promise<T>,
+    maxAttempts: number = 4
+  ): Promise<T> {
+    let lastErr: unknown;
+    const attempts = Math.max(1, maxAttempts);
+    for (let i = 0; i < attempts; i++) {
+      const txnId = await this.beginTransaction("serializable");
+      try {
+        const res = await fn(txnId);
+        await this.commitTransaction(txnId);
+        return res;
+      } catch (err) {
+        try {
+          await this.rollbackTransaction(txnId);
+        } catch {
+          // ignore rollback errors after conflict/failure
+        }
+        lastErr = err;
+        if (!VartaClient.isSerializationFailure(err)) {
+          throw err;
+        }
+      }
+    }
+    throw lastErr;
   }
 
   txnQuery(

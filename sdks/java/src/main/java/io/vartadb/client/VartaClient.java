@@ -142,10 +142,23 @@ public class VartaClient {
         return requestJson("POST", "/v1/query", body, true);
     }
 
+    public boolean supportsSerializableIsolation() {
+        return Boolean.TRUE.equals(capabilities().get("serializable_isolation"));
+    }
+
     public VartaTransaction beginTransaction() {
-        Map<String, Object> resp = requestJson("POST", "/v1/transactions", null, true);
+        return beginTransaction(null);
+    }
+
+    public VartaTransaction beginTransaction(String isolationLevel) {
+        Map<String, Object> body = isolationLevel == null ? null : Map.of("isolation_level", isolationLevel);
+        Map<String, Object> resp = requestJson("POST", "/v1/transactions", body, true);
         String txnId = String.valueOf(resp.get("transaction_id"));
         return new VartaTransaction(this, txnId);
+    }
+
+    public static boolean isSerializationFailure(VartaException err) {
+        return "40001".equals(err.sqlstate()) || "CONFLICT".equals(err.code());
     }
 
     public Map<String, Object> txnQuery(

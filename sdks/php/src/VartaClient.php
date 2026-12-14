@@ -118,14 +118,26 @@ final class VartaClient
         );
     }
 
-    public function beginTransaction(): Transaction
+    public function supportsSerializableIsolation(): bool
     {
-        $resp = $this->requestJson('POST', '/v1/transactions', null, true);
+        $caps = $this->capabilities();
+        return (bool) ($caps['serializable_isolation'] ?? false);
+    }
+
+    public function beginTransaction(?string $isolationLevel = null): Transaction
+    {
+        $body = $isolationLevel !== null ? ['isolation_level' => $isolationLevel] : null;
+        $resp = $this->requestJson('POST', '/v1/transactions', $body, true);
         $txnId = (string) ($resp['transaction_id'] ?? '');
         if ($txnId === '') {
             throw new VartaException('INTERNAL', 'beginTransaction missing transaction_id');
         }
         return new Transaction($this, $txnId);
+    }
+
+    public static function isSerializationFailure(VartaException $err): bool
+    {
+        return $err->sqlstate === '40001' || $err->errorCode === 'CONFLICT';
     }
 
     /**

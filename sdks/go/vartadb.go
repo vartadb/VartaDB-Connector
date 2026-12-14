@@ -69,8 +69,9 @@ type CapabilitiesResponse struct {
 	AdminBackupRestore bool            `json:"admin_backup_restore"`
 	QueryContracts     bool            `json:"query_contracts"`
 	GuardedMutations   bool            `json:"guarded_mutations"`
-	DropCollection     bool            `json:"drop_collection"`
-	MultiDatabase      bool            `json:"multi_database"`
+	DropCollection        bool            `json:"drop_collection"`
+	MultiDatabase         bool            `json:"multi_database"`
+	SerializableIsolation bool            `json:"serializable_isolation"`
 }
 
 // QueryResponse represents a unified `/v1/query` or `/v1/transactions/{id}/query` output.
@@ -407,14 +408,64 @@ type Transaction struct {
 
 // BeginTransaction starts a new MVCC transaction bound to the current authenticated session.
 func (c *Client) BeginTransaction(ctx context.Context) (*Transaction, error) {
+	return c.BeginTransactionWithIsolation(ctx, "")
+}
+
+// BeginTransactionWithIsolation starts a transaction with an explicit isolation level (`"snapshot_isolation"` or `"serializable"`).
+func (c *Client) BeginTransactionWithIsolation(ctx context.Context, isolationLevel string) (*Transaction, error) {
+	var body any
+	if isolationLevel != "" {
+		body = map[string]string{"isolation_level": isolationLevel}
+	}
 	var out struct {
 		TransactionID string `json:"transaction_id"`
 	}
-	_, err := c.request(ctx, http.MethodPost, "/v1/transactions", nil, &out, true)
+	_, err := c.request(ctx, http.MethodPost, "/v1/transactions", body, &out, true)
 	if err != nil {
 		return nil, err
 	}
 	return &Transaction{client: c, id: out.TransactionID}, nil
+}
+
+// IsSerializationFailure reports whether err is a retryable SQLSTATE 40001 / CONFLICT error.
+func IsSerializationFailure(err error) bool {
+	var ve *VartaError
+	if errors.As(err, &ve) {
+		return ve.Code == "CONFLICT" || ve.SQLState == "40001"
+	}
+	return false
+}
+
+// RunSerializable executes fn in a Serializable transaction with bounded retry on SQLSTATE 40001.
+func (c *Client) RunSerializable(ctx context.Context, maxAttempts int, fn func(*Transaction) error) error {
+	if maxAttempts < 1 {
+		maxAttempts = 1
+	}
+	var lastErr error
+	for i := 0; i < maxAttempts; i++ {
+		tx, err := c.BeginTransactionWithIsolation(ctx, "serializable")
+		if err != nil {
+			return err
+		}
+		if err := fn(tx); err != nil {
+			_ = tx.Rollback(ctx)
+			lastErr = err
+			if !IsSerializationFailure(err) {
+				return err
+			}
+			continue
+		}
+		if _, err := tx.Commit(ctx); err != nil {
+			_ = tx.Rollback(ctx)
+			lastErr = err
+			if !IsSerializationFailure(err) {
+				return err
+			}
+			continue
+		}
+		return nil
+	}
+	return lastErr
 }
 
 // ID returns the server transaction identifier.
