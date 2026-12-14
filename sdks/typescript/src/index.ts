@@ -157,11 +157,11 @@ export class VartaClient {
       on(ev: string, cb: (chunk?: unknown) => void): void;
     };
     type HttpsLike = {
-      request(
+      request?: (
         url: URL,
         opts: Record<string, unknown>,
         cb: (res: RespLike) => void
-      ): ReqLike;
+      ) => ReqLike;
       default?: HttpsLike;
     };
     const proc = (
@@ -173,7 +173,9 @@ export class VartaClient {
       (await (
         Function("return import('node:https')") as () => Promise<unknown>
       )())) as HttpsLike;
-    const https = rawMod.request ? rawMod : (rawMod.default as HttpsLike);
+    const https = (
+      typeof rawMod.request === "function" ? rawMod : rawMod.default
+    ) as Required<Pick<HttpsLike, "request">>;
 
     const parsed = new URL(urlStr);
     if (parsed.protocol !== "https:") {
