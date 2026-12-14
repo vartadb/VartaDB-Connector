@@ -33,6 +33,7 @@ type VartaError struct {
 	Code      string `json:"code"`
 	Message   string `json:"message"`
 	RequestID string `json:"request_id,omitempty"`
+	SQLState  string `json:"sqlstate,omitempty"`
 	Status    int    `json:"-"`
 }
 
@@ -455,7 +456,7 @@ func (c *Client) RunSerializable(ctx context.Context, maxAttempts int, fn func(*
 			}
 			continue
 		}
-		if _, err := tx.Commit(ctx); err != nil {
+		if _, err := tx.Commit(ctx, ""); err != nil {
 			_ = tx.Rollback(ctx)
 			lastErr = err
 			if !IsSerializationFailure(err) {
